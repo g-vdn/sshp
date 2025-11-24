@@ -1,0 +1,222 @@
+#!/usr/bin/env bash
+# ==============================================================================
+#  Custom Configuration for IBM PowerVM VIOS
+# ==============================================================================
+# This file is sourced by sshp.sh after connecting to VIOS systems
+# Provides: Custom PS1 prompt, ioscli command aliases, VIOS-specific functions
+# Compatible with: IBM VIOS (Virtual I/O Server)
+# ==============================================================================
+
+# ==============================================================================
+#                            CUSTOM PROMPT (PS1)
+# ==============================================================================
+# Colored prompt with timestamp, user@host, working directory
+# Purple @ symbol distinguishes VIOS from regular AIX/Linux
+
+PS1='\n\[\e[01;33m\]$(date +%H:%M:%S\ %Z) \[\e[0m\] \[\e[01;32m\]\u\[\e[0m\]\[\e[01;35m\]@\[\e[0m\]\[\e[01;32m\]\h\[\e[0m\] \[\e[01;34m\]\w\[\e[0m\]\n\[\e[01;36m\]\s\v \$\[\e[0m\] '
+
+# ==============================================================================
+#                            PATH CONFIGURATION
+# ==============================================================================
+# Add GNU utilities and VIOS-specific tools to PATH
+
+export PATH="$PATH:/opt/freeware/bin"
+
+# ==============================================================================
+#                               ALIASES
+# ==============================================================================
+
+# --- Basic Command Aliases ---
+alias ll='ls -l'
+alias lla='ls -la'
+alias ltr='ls -ltr'
+alias x='exit'
+alias vim='vi'
+
+# --- Navigation Shortcuts ---
+alias ..='cd ..'
+alias ...='cd ../..'
+
+# --- Root-Level System Commands ---
+alias lscfg='/usr/sbin/lscfg'
+alias cfgmgr='/usr/sbin/cfgmgr'
+
+# --- VIOS ioscli Command Aliases ---
+# Automatically create aliases for all ioscli commands for direct execution
+# This allows running 'lsmap' instead of 'ioscli lsmap'
+
+commands=(
+	# System Information
+	"ioslevel" "license" "lpar_netboot" "lssw" "oem_platform_level" "remote_management" "updateios"
+	# Network Configuration
+	"cfglnagg" "cfgnamesrv" "chtcpip" "fcstat" "hostmap" "hostname" "lsnetsvc" "lstcpip" "mktcpip"
+	"netstat" "optimizenet" "ping" "prepdev" "seastat" "startnetsvc" "stopnetsvc" "traceroute" "vasistat" "rmtcpip"
+	# Device Management
+	"chdev" "chkdev" "chpath" "cfgdev" "lsdev" "lsmap" "lsnports" "lspath" "mkpath" "mkvdev" "mkvt"
+	"rendev" "rmdev" "rmpath" "rmvdev" "rmvt" "vfcctrl" "vfcmap" "virtadapinfo"
+	# Storage Management
+	"lspv" "migratepv" "chlv" "cplv" "extendlv" "lslv" "mklv" "mklvcopy" "rmlv" "rmlvcopy"
+	# Volume Group Management
+	"activatevg" "chvg" "deactivatevg" "exportvg" "extendvg" "importvg" "lsvg" "mirrorios"
+	"mkvg" "redefvg" "reducevg" "syncvg" "unmirrorios"
+	# SSP (Shared Storage Pool)
+	"chbdsp" "chsp" "lssp" "mksp" "rmbdsp" "rmsp" "mkbdsp"
+	"alert" "failgrp" "lu" "pv" "snapshot" "sspcache" "tier"
+	# Repository Management
+	"chrep" "chvopt" "loadopt" "lsrep" "lsvopt" "mkrep" "mkvopt" "rmrep" "rmvopt" "unloadopt" "mkfbdisk" "shfsclustnode"
+	# Security & User Management
+	"chauth" "chrole" "ldapadd" "ldapsearch" "lsauth" "lsfailedlogin" "lsgcl" "lsrole" "lssecattr"
+	"mkauth" "mkkrb5clnt" "mkldap" "mkrole" "rmauth" "rmrole" "rmsecattr" "rolelist" "setkst"
+	"setsecattr" "snmpv3_ssw" "swrole" "tracepriv" "viosecure"
+	"chuser" "lsuser" "mkuser" "passwd" "rmuser"
+	# System Utilities
+	"alt_root_vg" "artexdiff" "artexget" "artexlist" "artexmerge" "artexset" "backup" "backupios"
+	"bootlist" "cattracerpt" "cfgassist" "chdate" "chlang" "cl_snmp" "cpvdi" "diagmenu" "dsmc"
+	"errlog" "fsck" "invscout" "ldfware" "loginmsg" "lsfware" "lslparinfo" "motd" "mount" "pdump"
+	"replphyvol" "restore" "restorevgstruct" "save_base" "savevgstruct" "showmount" "shutdown"
+	"snap" "snmp_info" "snmp_trap" "startsysdump" "starttrace" "stoptrace" "svmon" "sysstat"
+	"topas" "uname" "unmount" "viosbr" "viososmon" "viostat" "vmstat" "wkldagent" "wkldmgr"
+	"wkldout" "nmon" "cfgsvc" "lssvc" "postprocesssvc" "startsvc" "stopsvc" "cluster" "ftp" "oem_setup_env"
+)
+
+ios_cli_bin="/usr/ios/cli/ioscli"
+for command in "${commands[@]}"; do
+	alias "$command"="$ios_cli_bin $command"
+done
+
+# ==============================================================================
+#                           CUSTOM FUNCTIONS
+# ==============================================================================
+
+# Display all available custom functions and their usage
+hepl() {
+	cat <<-"EOF"
+		--- VIOS Custom Functions ---
+
+		General Utilities:
+		readf <file>                  Parse file ignoring comments
+		grepa <pattern> <file>        Grep and show until next blank line
+
+		Network & Adapters:
+		display_ent                   Show all ethernet adapters with details
+		display_vnic                  Show all vNIC mappings in table format
+		display_sea                   Show all Shared Ethernet Adapters
+		display_overview_sea <SEA>    Show detailed SEA configuration and VLANs
+
+		Fibre Channel:
+		display_fcs [LPAR_ID]         Show all FCS/NPIV mappings (optional filter)
+		display_fcs_status            Show FCS adapter status and WWPNs
+
+	EOF
+}
+
+# --- General Utility Functions ---
+
+# Parse a file, removing comments and blank lines
+readf() {
+	sed 's/\s*#.*//g;/^$/d' "${1}"
+}
+
+# Grep for pattern and print until next blank line
+grepa() {
+	awk -v pattern="${1}" 'index($0, pattern) {i=1} i; /^$/ {i=0}' "${2}"
+}
+
+# --- Network Adapter Functions ---
+
+# Display all ethernet adapters with hardware details
+display_ent() {
+	lsdev | grep ^ent | awk '{print $1}' | while read line; do
+		if lscfg -vpl "$line" >/dev/null 2>&1; then
+			echo "$(lsdev | grep -w "$line" | awk '{print $1,"    ",$2}') \
+                $(lscfg -vpl "$line" 2>/dev/null | grep -w "$line" | awk '{for(i=2; i<=NF; i++) printf "%s%s", $i, (i<NF ? " " : "\n")}')"
+		else
+			lsdev | grep -w "$line"
+		fi
+	done
+}
+
+# Display all vNIC (SR-IOV) mappings in formatted table
+display_vnic() {
+	# Print the table header
+	printf "+--------------+----------------+---------+----------------+----------------+-----------------------------------+\n"
+	printf "| %-12s | %-14s | %-7s | %-14s | %-14s | %-33s |\n" "vnicserver" "LPAR name" "LPAR ID" "Backing device" "Client adapter" "Physical location"
+	printf "+--------------+----------------+---------+----------------+----------------+-----------------------------------+\n"
+
+	# Loop through the query and format the results
+	lsmap -all -vnic -field Name ClntName ClntID "Backing device" "Client device name" -fmt ":" | while IFS=: read -r vnicserver clntname clntid backing_device client_adapter; do
+		physloc=$(lsmap -vnic -vadapter "$vnicserver" | grep "Physloc:" | awk '{print $NF}')
+		physloc="${physloc#Physloc:}"
+		clntid="${clntid//invalid number/}"
+		printf "| %-12s | %-14s | %-7s | %-14s | %-14s | %-33s |\n" "$vnicserver" "$clntname" "$clntid" "$backing_device" "$client_adapter" "$physloc"
+	done
+
+	# Print the table footer
+	printf "+--------------+----------------+---------+----------------+----------------+-----------------------------------+\n"
+}
+
+# --- Fibre Channel Functions ---
+
+# Display all FCS/NPIV mappings in formatted table
+# Optional parameter: LPAR ID to filter results
+# Usage: display_fcs [LPAR_ID]
+
+display_fcs() {
+	lsmap -all -npiv -field "FC name" "FC loc code" name ClntName ClntID "VFC client name" "VFC Client DRC" Physloc -fmt ":" |
+		awk -F ":" -v search_term="$1" 'BEGIN {
+        printf "+------------+---------------------+---------+---------------------------+-----------------+--------------------------------+----------------------+---------------------------+\n";
+        printf "| %-10s | %-19s | %-7s | %-25s | %-15s | %-30s | %-20s | %-25s |\n", "vfchost", "LPAR name", "LPAR ID", "VIOS Virt. Adapter", "VIOS Phys. fcs", "VIOS Phys. Adapter", "LPAR Virt. Adapter", "LPAR Virt. fcs";
+        printf "+------------+---------------------+---------+---------------------------+-----------------+--------------------------------+----------------------+---------------------------+\n";
+    }
+    {
+        match_found = 0;
+        for(i = 1; i <= NF; i++) {
+            if($i == search_term) {
+                match_found = 1;
+                break;
+            }
+        }
+        if (search_term == "" || match_found) {
+            printf "| %-10s | %-19s | %7d | %-25s | %-15s | %-30s | %-20s | %-25s |\n", $1, $2, $3, $4, "     " $5, $6, "     " $7, $8;
+        }
+    }
+    END {
+        printf "+------------+---------------------+---------+---------------------------+-----------------+--------------------------------+----------------------+---------------------------+\n";
+    }'
+}
+
+# Display FCS adapter status with location codes and WWPNs
+display_fcs_status() {
+	lsdev | grep ^fcs | awk '{print $1, $2}' | while read fcs status; do
+		echo "\
+        $fcs    $status \
+        $(lscfg -vl $fcs | grep "Hardware" | sed 's/.*Hardware Location Code......//') \
+        $(lscfg -vl $fcs | grep "Network" | sed 's/.*Network Address.............//;s/../&:/g;s/:$//') \
+        $(fcstat $fcs 2>/dev/null | grep "Port FC")"
+	done
+}
+
+# --- Shared Ethernet Adapter (SEA) Functions ---
+
+# Display all Shared Ethernet Adapters with backing devices
+display_sea() {
+	echo "VEA:Physical Backing Device:SEA (Phys Loc, where applicable)"
+	for i in $(lsmap -all -net -field "Backing device" SEA SVEA -fmt ":"); do
+		echo "$i $(lsmap -net -vadapter $(echo $i | awk -F ":" '{print $1}') | grep "Physloc.*ND")"
+	done 2>/dev/null | grep -v "^:"
+}
+
+# Display detailed SEA configuration including VLANs and virtual adapters
+# Usage: display_overview_sea <SEA_name>
+display_overview_sea() {
+	if [[ -z $1 ]]; then
+		echo 'Error: Please provide SEA adapter name (e.g., ent4)'
+		echo 'Usage: display_overview_sea <SEA_name>'
+		return 1
+	else
+		entstat -d $1 | head | grep "ETHERNET STATISTICS"
+		entstat -d $1 | egrep "Control Channel Adapter: |Virtual Adapter: | Priority: |Port VLAN ID: |VLAN Tag IDs: |State:|High Availability Mode" |
+			egrep -v "Priority: [0-9]$|Actor|Partner" |
+			perl -pe 's/^Virtual|^Control/\nVirtual/'
+	fi
+}

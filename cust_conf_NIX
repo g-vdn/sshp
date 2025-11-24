@@ -1,0 +1,180 @@
+#!/usr/bin/env bash
+# ==============================================================================
+#  Custom Configuration for Unix/Linux Systems (AIX & Linux)
+# ==============================================================================
+# This file is sourced by sshp.sh after connecting to target systems
+# Provides: Custom PS1 prompt, OS-specific aliases, useful functions
+# Compatible with: AIX, Linux (RHEL, Ubuntu, etc.)
+# ==============================================================================
+
+# ==============================================================================
+#                            CUSTOM PROMPT (PS1)
+# ================================================================================================================================================
+# Colored prompt with timestamp, user@host, working directory
+# Different colors for cluster vs standalone systems
+
+AIX_OS_LEVEL="$(oslevel -s 2>/dev/null | cut -c1,2,6-7,9-10)"
+
+case $(uname) in
+    Linux)
+        # Check if system is part of a cluster (Corosync)
+        if [ -f /etc/corosync/corosync.conf ] > /dev/null 2>&1; then
+            # Cluster system - highlight with @ symbol in color
+            PS1='\n\[\e[01;33m\]$(date +%H:%M:%S\ %Z) \[\e[0m\] \[\e[01;32m\]\u@\h\[\e[0m\] \[\e[01;34m\]\w\[\e[0m\]\n\[\e[01;36m\]$(uname) \s\v \$\[\e[0m\] '
+        else
+            # Standalone system - dim @ symbol
+            PS1='\n\[\e[01;33m\]$(date +%H:%M:%S\ %Z) \[\e[0m\] \[\e[01;32m\]\u\[\e[0m\]\[\e[01;90m\]@\[\e[0m\]\[\e[01;32m\]\h\[\e[0m\] \[\e[01;34m\]\w\[\e[0m\]\n\[\e[01;36m\]$(uname) \s\v \$\[\e[0m\] '
+        fi
+        ;;
+    AIX)
+        # Check if AIX system is clustered (PowerHA)
+        if clfindres > /dev/null 2>&1; then
+            # Clustered AIX system
+            PS1='\n\[\e[01;33m\]$(date +%H:%M:%S\ %Z) \[\e[0m\] \[\e[01;32m\]\u@\h\[\e[0m\] \[\e[01;34m\]\w\[\e[0m\]\n\[\e[01;36m\]$(uname)-${AIX_OS_LEVEL} \s\v \$\[\e[0m\] '
+        else
+            # Standalone AIX system
+            PS1='\n\[\e[01;33m\]$(date +%H:%M:%S\ %Z) \[\e[0m\] \[\e[01;32m\]\u\[\e[0m\]\[\e[01;90m\]@\[\e[0m\]\[\e[01;32m\]\h\[\e[0m\] \[\e[01;34m\]\w\[\e[0m\]\n\[\e[01;36m\]$(uname)-${AIX_OS_LEVEL} \s\v \$\[\e[0m\] '
+        fi
+        ;;
+    *)
+        # Fallback for other Unix systems
+        PS1='\u@\h:\w\$ '
+        ;;
+esac
+
+
+# ==============================================================================
+#                        OS-SPECIFIC ALIASES & FUNCTIONS
+# ==============================================================================
+
+if [[ "$(uname)" =~ "inux" ]]; then
+    # ---------------------------------------------------------------------------
+    # Linux-Specific Configuration
+    # ---------------------------------------------------------------------------
+    
+    # List files with human-readable sizes
+    alias llah='ls -lah'
+    
+    # Multi Path Check
+    check_paths() { multipath -ll | awk '/^(mpath|[a-zA-Z0-9]+ dm)/ { mpath = $1 } /[0-9]:[0-9]:[0-9]:[0-9]/ && /ready/ { paths[mpath]++ } END { for (mpath in paths) print mpath, paths[mpath] }' | sort -k1; }
+    
+    # Get all hostnames and IPs from local system
+    get_hostname_ip() { 
+        for i in $(ip a | awk '/inet/ {print $2}' | awk -F "/" '{print $1}' | grep -v '127.0.0.1'); do 
+            grep -w "$i" /etc/hosts | grep -v '#'
+        done
+    }
+
+    # Display available custom functions
+    hepl() {
+        cat <<-EOF
+		--- Linux Custom Functions ---
+		check_paths              Display multipath devices and path counts
+		get_hostname_ip          Display all local hostnames and IPs
+		readf <file>             Parse file ignoring comments
+		grepa <pattern> <file>   Grep and show until next blank line
+		show_user_shell          List all users with shell access
+		EOF
+    }
+
+else
+    # ---------------------------------------------------------------------------
+    # AIX-Specific Configuration
+    # ---------------------------------------------------------------------------
+    
+    # Add AIX-specific paths (cluster tools, freeware binaries)
+    export PATH=$PATH:/usr/es/sbin/cluster/cspoc:/opt/freeware/bin
+    
+    # Prefer GNU utilities over AIX native versions
+    alias vim='vi'
+    alias vfcs='echo vfcs | kdb | grep ^fcs'  # Show FCS adapters via kdb
+    alias du='/opt/freeware/bin/du'
+    alias dd='/opt/freeware/bin/dd'
+    alias find='/opt/freeware/bin/find'
+    
+    # List all logical volumes across all volume groups
+    lslva() { 
+        for VG in $(lsvg); do 
+            printf "\n\n\n"
+            echo "----------/ ${VG} \\----------"
+            lsvg -l ${VG} | grep -v ${VG}
+        done
+    }
+    
+    # Display multipath disk path counts
+    check_paths() { 
+        lsmpio | awk 'NR > 2 && /Enabled/ { disk_paths[$1]++ } END { for (disk in disk_paths) print disk, disk_paths[disk] }'
+    }
+    
+    # Get all hostnames and IPs from local AIX system
+    get_hostname_ip() { 
+        for i in $(ifconfig -a | awk '/inet/ {print $2}' | grep -v -e '127.0.0.1' -e '1/64'); do 
+            grep -w "$i" /etc/hosts
+        done
+    }
+
+    # Display filesystem usage in GB with formatted table
+    dfg() {
+        df -g | sed -n '2,$p' | awk '\
+        BEGIN{print"=============================================================================================================="; \
+        printf "%-40s %10s %7s %6s %10s %6s %-30s\n","Filesystem","GB blocks","Free","% Used","Iused","%Iused","Mounted on"; \
+        print"=============================================================================================================="}\
+        {printf "%-40s %10d %7d %6d %10d %6d %-30s\n",$1,$2,$3,$4,$5,$6,$7} \
+        END{print"=============================================================================================================="}'
+    }
+
+    # Display available custom functions
+    hepl() {
+        cat <<-EOF
+		--- AIX Custom Functions ---
+		lslva                    List all logical volumes by volume group
+		check_paths              Display multipath devices and path counts
+		get_hostname_ip          Display all local hostnames and IPs
+		dfg                      Format df -g output in table
+		vfcs                     Show FCS adapter mappings
+		readf <file>             Parse file ignoring comments
+		grepa <pattern> <file>   Grep and show until next blank line
+		show_user_shell          List all users with shell access
+		EOF
+    }
+
+fi
+
+# ==============================================================================
+#                      UNIVERSAL ALIASES & FUNCTIONS
+# ==============================================================================
+# These work on both Linux and AIX
+
+# --- Basic Command Aliases ---
+alias vim='vi'
+alias ll='ls -l'
+alias lla='ls -la'
+alias ltr='ls -ltr'
+alias x='exit'
+
+# --- Navigation Shortcuts ---
+alias ..='cd ..'
+alias ...='cd ../..'
+
+# --- Universal Utility Functions ---
+
+# Parse a file, removing comments and blank lines
+readf() { 
+    sed 's/\s*#.*//g;/^$/d' "${1}"
+}
+
+# Grep for pattern and print until next blank line
+grepa() { 
+    awk -v pattern="${1}" 'index($0, pattern) {i=1} i; /^$/ {i=0}' "${2}"
+}
+
+# Display all users with shell access in formatted table
+show_user_shell() {
+    awk -F ":" '\
+    BEGIN{print"===================================================================================================="; \
+    printf "%-20s %-10s %-10s %-40s %-40s\n","User","UID","GID","Home","Shell"; \
+    print"===================================================================================================="}\
+    $7 ~ "sh" && $1 != "shutdown"\
+    {printf "%-20s %-10d %-10d %-40s %-40s\n",$1,$3,$4,$6,$7}' \
+    /etc/passwd
+}
